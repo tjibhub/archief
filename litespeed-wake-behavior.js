@@ -15,10 +15,21 @@ class LiteSpeedWake {
   async *run(ctx) {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // Remember the delayed script URLs before LiteSpeed swaps the nodes out.
-    const urls = [...new Set(
-      [...document.documentElement.outerHTML.matchAll(/data-src="([^"]+\.js[^"]*)"/g)].map((m) => m[1])
-    )];
+    // Delayed script URLs: from the live DOM, and from the original HTML as a backup
+    // (LiteSpeed may already have swapped the script nodes out).
+    const re = /data-src="([^"]+\.js[^"]*)"/g;
+    const urlSet = new Set(
+      [...document.documentElement.outerHTML.matchAll(re)].map((m) => m[1])
+    );
+    try {
+      const res = await fetch(location.href, { credentials: "omit" });
+      const text = await res.text();
+      for (const m of text.matchAll(re)) urlSet.add(m[1]);
+    } catch (e) {
+      // ignore
+    }
+    const urls = [...urlSet].map((u) => new URL(u, location.href).href);
+    yield ctx.Lib.getState(ctx, "LiteSpeedWake: found " + urls.length + " delayed scripts");
 
     yield ctx.Lib.getState(ctx, "LiteSpeedWake: simulating user interaction");
 
@@ -38,11 +49,15 @@ class LiteSpeedWake {
 
     // Fallback: request the delayed scripts directly so they end up in the WARC.
     for (const url of urls) {
+      let result;
       try {
-        await fetch(url, { credentials: "omit" });
+        const res = await fetch(url, { credentials: "omit" });
+        await res.arrayBuffer();
+        result = String(res.status);
       } catch (e) {
-        // ignore
+        result = "error " + e;
       }
+      yield ctx.Lib.getState(ctx, "LiteSpeedWake: fetched " + url + " -> " + result);
     }
 
     // Scroll through the page so scroll-triggered animations and images run.
