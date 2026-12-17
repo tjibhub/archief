@@ -4,7 +4,8 @@ class LiteSpeedWake {
   static id = "LiteSpeedWake";
 
   static isMatch() {
-    return !!document.querySelector('script[type="litespeed/javascript"]');
+    // Always run: the check must not depend on the DOM state at match time.
+    return true;
   }
 
   static init() {
@@ -15,9 +16,9 @@ class LiteSpeedWake {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
     // Remember the delayed script URLs before LiteSpeed swaps the nodes out.
-    const urls = [...document.querySelectorAll('script[type="litespeed/javascript"][data-src]')]
-      .map((s) => s.getAttribute("data-src"))
-      .filter(Boolean);
+    const urls = [...new Set(
+      [...document.documentElement.outerHTML.matchAll(/data-src="([^"]+\.js[^"]*)"/g)].map((m) => m[1])
+    )];
 
     yield ctx.Lib.getState(ctx, "LiteSpeedWake: simulating user interaction");
 
